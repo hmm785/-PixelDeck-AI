@@ -26,9 +26,29 @@ def extract_text_from_file(uploaded_file):
     
     return text[:25000]
 
+def get_best_groq_model(client):
+    """Mendeteksi otomatis model aktif terbaik di akun Groq pengguna."""
+    try:
+        models = client.models.list().data
+        available_ids = [m.id for m in models]
+        # Urutan prioritas model chat/JSON terbaik (abaikan whisper/tts/guard)
+        preferred_keywords = ["llama-3.3", "llama-3.1-70b", "llama3-70b", "qwen", "deepseek", "llama-3.1-8b", "llama3-8b", "gemma"]
+        for kw in preferred_keywords:
+            for mid in available_ids:
+                if kw in mid.lower() and "whisper" not in mid.lower() and "guard" not in mid.lower():
+                    return mid
+        # Fallback ke model non-audio pertama yang tersedia
+        for mid in available_ids:
+            if "whisper" not in mid.lower() and "tts" not in mid.lower() and "guard" not in mid.lower():
+                return mid
+    except Exception:
+        pass
+    return "llama-3.1-8b-instant"
+
 def generate_slides_with_gemini(api_key, source_text, user_idea, konteks, durasi, bahasa):
-    """Menghasilkan struktur slide, naskah bicara, dan Q&A menggunakan Groq API (Llama 3.3 70B)."""
+    """Menghasilkan struktur slide, naskah bicara, dan Q&A menggunakan Groq API."""
     client = Groq(api_key=api_key)
+    active_model = get_best_groq_model(client)
     
     prompt = f"""
     Kamu adalah asisten akademik ahli penyusun presentasi sidang dan pitching.
@@ -69,7 +89,7 @@ def generate_slides_with_gemini(api_key, source_text, user_idea, konteks, durasi
     """
     
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=active_model,
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=0.4
@@ -81,6 +101,7 @@ def generate_slides_with_gemini(api_key, source_text, user_idea, konteks, durasi
 def revise_slides_with_gemini(api_key, current_slides, user_instruction, bahasa, durasi):
     """Merevisi slide atau membuat slide dari nol melalui chat AI Co-Pilot menggunakan Groq."""
     client = Groq(api_key=api_key)
+    active_model = get_best_groq_model(client)
     
     if not current_slides:
         slides, qa = generate_slides_with_gemini(
@@ -114,7 +135,7 @@ def revise_slides_with_gemini(api_key, current_slides, user_instruction, bahasa,
     """
     
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=active_model,
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=0.4
