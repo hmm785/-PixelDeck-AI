@@ -1,8 +1,7 @@
 import json
 from pypdf import PdfReader
 from docx import Document
-from google import genai
-from google.genai import types
+from groq import Groq
 
 def extract_text_from_file(uploaded_file):
     """Mengekstrak teks dari file PDF atau DOCX yang diunggah."""
@@ -25,12 +24,11 @@ def extract_text_from_file(uploaded_file):
     except Exception as e:
         return f"Error membaca file: {str(e)}"
     
-    # Batasi 25.000 karakter agar proses cepat & hemat kuota API
     return text[:25000]
 
 def generate_slides_with_gemini(api_key, source_text, user_idea, konteks, durasi, bahasa):
-    """Menghasilkan struktur slide, naskah bicara, dan Q&A menggunakan Gemini API."""
-    client = genai.Client(api_key=api_key)
+    """Menghasilkan struktur slide, naskah bicara, dan Q&A menggunakan Groq API (Llama 3.3 70B)."""
+    client = Groq(api_key=api_key)
     
     prompt = f"""
     Kamu adalah asisten akademik ahli penyusun presentasi sidang dan pitching.
@@ -70,22 +68,20 @@ def generate_slides_with_gemini(api_key, source_text, user_idea, konteks, durasi
     }}
     """
     
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.4
-        )
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.4
     )
     
-    data = json.loads(response.text)
+    data = json.loads(response.choices[0].message.content)
     return data.get("slides", []), data.get("qa", [])
+
 def revise_slides_with_gemini(api_key, current_slides, user_instruction, bahasa, durasi):
-    """Merevisi slide atau membuat slide dari nol melalui chat AI Co-Pilot."""
-    client = genai.Client(api_key=api_key)
+    """Merevisi slide atau membuat slide dari nol melalui chat AI Co-Pilot menggunakan Groq."""
+    client = Groq(api_key=api_key)
     
-    # Jika belum ada slide sama sekali, buatkan dari instruksi chat user
     if not current_slides:
         slides, qa = generate_slides_with_gemini(
             api_key=api_key,
@@ -97,7 +93,6 @@ def revise_slides_with_gemini(api_key, current_slides, user_instruction, bahasa,
         )
         return slides, qa, "Siap! Saya sudah buatkan draf slide dan naskah bicara berdasarkan idemu di sebelah kiri. Ada bagian yang mau disesuaikan lagi?"
 
-    # Jika sudah ada slide, lakukan revisi sesuai instruksi user
     prompt = f"""
     Kamu adalah AI Co-Pilot penyusun presentasi. Pengguna memberikan instruksi revisi/diskusi berikut:
     Instruksi Pengguna: "{user_instruction}"
@@ -118,14 +113,12 @@ def revise_slides_with_gemini(api_key, current_slides, user_instruction, bahasa,
     }}
     """
     
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.4
-        )
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.4
     )
     
-    data = json.loads(response.text)
+    data = json.loads(response.choices[0].message.content)
     return data.get("slides", current_slides), None, data.get("reply_message", "Slide berhasil diperbarui!")
